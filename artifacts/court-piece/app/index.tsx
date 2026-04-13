@@ -47,7 +47,6 @@ export default function GameScreen() {
     isGoonCourtWin,
     roundNumber,
     startGame,
-    onDealingComplete,
     selectTrumpSuit,
     humanPlayCard,
     nextRound,

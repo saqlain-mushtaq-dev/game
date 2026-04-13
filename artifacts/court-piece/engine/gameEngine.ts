@@ -40,8 +40,7 @@ export type GamePhase =
   | "selectingTrump"
   | "playing"
   | "trickComplete"
-  | "roundComplete"
-  | "gameOver";
+  | "roundComplete";
 
 export interface GameState {
   phase: GamePhase;
@@ -61,7 +60,6 @@ export interface GameState {
   isCourtWin: boolean;
   isGoonCourtWin: boolean;
   roundNumber: number;
-  dealAnimationCards: Array<{ card: Card; targetPlayer: PlayerId; order: number }>;
 }
 
 const SUITS: Suit[] = ["spades", "hearts", "diamonds", "clubs"];
@@ -81,53 +79,65 @@ export function shuffleDeck(deck: Card[]): Card[] {
   const shuffled = [...deck];
   for (let i = shuffled.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    const temp = shuffled[i];
+    shuffled[i] = shuffled[j];
+    shuffled[j] = temp;
   }
   return shuffled;
 }
 
-export function dealCards(shuffled: Card[]): {
-  initialHands: Card[][];
-  remainingDeck: Card[];
-} {
-  const initialHands: Card[][] = [[], [], [], []];
-  for (let p = 0; p < 4; p++) {
-    for (let c = 0; c < 5; c++) {
-      initialHands[p].push(shuffled[p * 5 + c]);
-    }
-  }
-  const remainingDeck = shuffled.slice(20);
-  return { initialHands, remainingDeck };
+/**
+ * Phase 1 deal: deal 5 cards ONLY to the trump caller.
+ * Returns the 5 cards for the caller and the remaining 47 cards.
+ */
+export function dealInitialToTrumpCaller(
+  shuffled: Card[],
+  trumpCallerIdx: PlayerId
+): { callerHand: Card[]; remaining: Card[] } {
+  const callerHand = shuffled.slice(0, 5);
+  const remaining = shuffled.slice(5);
+  return { callerHand, remaining };
 }
 
-export function dealRemainingCards(remainingDeck: Card[], currentHands: Card[][]): Card[][] {
-  const hands = currentHands.map((h) => [...h]);
-  let idx = 0;
-  while (idx < remainingDeck.length) {
+/**
+ * Phase 2 deal: after trump is chosen, deal all 52 cards in batches of 4,
+ * starting from the player after the dealer, going clockwise.
+ * The trump caller already has 5 cards; others start with 0.
+ * Everyone ends up with 13.
+ */
+export function dealFullHands(
+  shuffledDeck: Card[],
+  trumpCallerIdx: PlayerId
+): Card[][] {
+  const hands: Card[][] = [[], [], [], []];
+  // trump caller already has 5 cards from phase 1 (first 5 of shuffled)
+  hands[trumpCallerIdx] = shuffledDeck.slice(0, 5);
+
+  // The remaining 47 cards are distributed in 4-card batches to all players
+  // starting from trumpCallerIdx and rotating.
+  // Each player needs to reach 13. Caller needs 8 more, others need 13.
+  let idx = 5;
+  let cardsNeeded = [0, 0, 0, 0].map((_, i) => (i === trumpCallerIdx ? 8 : 13));
+  let maxRounds = 20;
+
+  while (maxRounds-- > 0 && idx < shuffledDeck.length) {
     for (let p = 0; p < 4; p++) {
-      for (let c = 0; c < 4; c++) {
-        if (idx < remainingDeck.length) {
-          hands[p].push(remainingDeck[idx++]);
-        }
+      const target = (trumpCallerIdx + p) % 4;
+      const need = cardsNeeded[target];
+      if (need <= 0) continue;
+      const batch = Math.min(4, need, shuffledDeck.length - idx);
+      for (let c = 0; c < batch; c++) {
+        hands[target].push(shuffledDeck[idx++]);
       }
+      cardsNeeded[target] -= batch;
     }
   }
+
   return hands;
 }
 
 export function getTeamForPlayer(playerId: PlayerId): TeamId {
   return playerId === 0 || playerId === 2 ? "A" : "B";
-}
-
-export function canFollowSuit(hand: Card[], ledSuit: Suit): boolean {
-  return hand.some((c) => c.suit === ledSuit);
-}
-
-export function isValidPlay(card: Card, hand: Card[], ledSuit: Suit | null): boolean {
-  if (!ledSuit) return true;
-  if (card.suit === ledSuit) return true;
-  if (!canFollowSuit(hand, ledSuit)) return true;
-  return false;
 }
 
 export function getValidCards(hand: Card[], ledSuit: Suit | null): Card[] {
@@ -147,14 +157,12 @@ export function determineTrickWinner(
     const challenger = trick[i];
     const wIsTrump = winner.card.suit === trumpSuit;
     const cIsTrump = challenger.card.suit === trumpSuit;
-
     if (cIsTrump && !wIsTrump) {
       winner = challenger;
-    } else if (!cIsTrump && wIsTrump) {
-    } else if (challenger.card.suit === winner.card.suit) {
-      if (challenger.card.rank > winner.card.rank) {
-        winner = challenger;
-      }
+    } else if (cIsTrump && wIsTrump && challenger.card.rank > winner.card.rank) {
+      winner = challenger;
+    } else if (!cIsTrump && !wIsTrump && challenger.card.suit === ledSuit && challenger.card.rank > winner.card.rank) {
+      winner = challenger;
     }
   }
   return winner.playerId;
@@ -169,14 +177,13 @@ export function getRankDisplay(rank: Rank): string {
 }
 
 export function getSuitSymbol(suit: Suit): string {
-  if (suit === "spades") return "\u2660";
-  if (suit === "hearts") return "\u2665";
-  if (suit === "diamonds") return "\u2666";
-  return "\u2663";
-}
-
-export function getSuitColor(suit: Suit): "red" | "black" {
-  return suit === "hearts" || suit === "diamonds" ? "red" : "black";
+  const map: Record<Suit, string> = {
+    spades: "\u2660",
+    hearts: "\u2665",
+    diamonds: "\u2666",
+    clubs: "\u2663",
+  };
+  return map[suit];
 }
 
 export function createInitialGameState(): GameState {
@@ -191,8 +198,8 @@ export function createInitialGameState(): GameState {
     phase: "idle",
     players,
     deck: [],
-    dealerIdx: 3,
-    trumpCallerIdx: 2,
+    dealerIdx: 3 as PlayerId,
+    trumpCallerIdx: 2 as PlayerId,
     trumpSuit: null,
     currentTrick: { cards: [], ledSuit: null, winnerId: null },
     tricks: [],
@@ -200,44 +207,40 @@ export function createInitialGameState(): GameState {
     roundScores: { teamA: 0, teamB: 0 },
     consecutiveTricksTeam: null,
     consecutiveTricksCount: 0,
-    currentPlayerIdx: 0,
+    currentPlayerIdx: 0 as PlayerId,
     roundWinner: null,
     isCourtWin: false,
     isGoonCourtWin: false,
     roundNumber: 1,
-    dealAnimationCards: [],
   };
 }
 
+/**
+ * Start a new round:
+ * - Advance dealer
+ * - Trump caller = player to dealer's right (dealer - 1 mod 4)
+ * - Deal 5 cards ONLY to trump caller
+ * - Transition to selectingTrump phase
+ */
 export function startNewRound(state: GameState): GameState {
   const dealerIdx = ((state.dealerIdx + 1) % 4) as PlayerId;
+  // Trump caller is to the dealer's right (counter-clockwise = dealer - 1)
   const trumpCallerIdx = ((dealerIdx + 3) % 4) as PlayerId;
 
   const shuffled = shuffleDeck(createDeck());
-  const { initialHands, remainingDeck } = dealCards(shuffled);
+  const { callerHand, remaining } = dealInitialToTrumpCaller(shuffled, trumpCallerIdx);
 
-  const players = state.players.map((p, i) => ({
+  const players = state.players.map((p) => ({
     ...p,
-    hand: initialHands[i],
+    hand: p.id === trumpCallerIdx ? callerHand : [],
   }));
-
-  const dealAnimationCards: GameState["dealAnimationCards"] = [];
-  let order = 0;
-  for (let p = 0; p < 4; p++) {
-    for (let c = 0; c < 5; c++) {
-      dealAnimationCards.push({
-        card: initialHands[p][c],
-        targetPlayer: p as PlayerId,
-        order: order++,
-      });
-    }
-  }
 
   return {
     ...state,
     phase: "dealing",
     players,
-    deck: remainingDeck,
+    // Store full shuffled deck so we can deal the rest after trump selection
+    deck: shuffled,
     dealerIdx,
     trumpCallerIdx,
     trumpSuit: null,
@@ -250,27 +253,37 @@ export function startNewRound(state: GameState): GameState {
     roundWinner: null,
     isCourtWin: false,
     isGoonCourtWin: false,
-    dealAnimationCards,
   };
 }
 
+/**
+ * Transition from dealing animation to selectingTrump.
+ * The trump caller already has their 5 cards; others still have empty hands.
+ */
 export function afterDealingComplete(state: GameState): GameState {
-  const fullHands = dealRemainingCards(state.deck, state.players.map((p) => p.hand));
-  const players = state.players.map((p, i) => ({ ...p, hand: fullHands[i] }));
   return {
     ...state,
     phase: "selectingTrump",
-    players,
-    deck: [],
-    dealAnimationCards: [],
   };
 }
 
+/**
+ * Trump caller has chosen the trump suit.
+ * Now deal the full hands: trump caller gets 8 more (to reach 13), others get 13.
+ */
 export function selectTrump(state: GameState, suit: Suit): GameState {
+  const fullHands = dealFullHands(state.deck, state.trumpCallerIdx);
+  const players = state.players.map((p) => ({
+    ...p,
+    hand: fullHands[p.id],
+  }));
+
   return {
     ...state,
     phase: "playing",
     trumpSuit: suit,
+    players,
+    deck: [],
     currentPlayerIdx: state.trumpCallerIdx,
   };
 }
@@ -329,20 +342,12 @@ export function playCard(state: GameState, playerId: PlayerId, card: Card): Game
     }
   }
 
-  const completedTrick: Trick = {
-    cards: trickCards,
-    ledSuit,
-    winnerId,
-  };
-
+  const completedTrick: Trick = { cards: trickCards, ledSuit, winnerId };
   const currentTrick: Trick = isTrickComplete
     ? { cards: [], ledSuit: null, winnerId: null }
     : { cards: trickCards, ledSuit, winnerId: null };
 
-  const tricks = isTrickComplete
-    ? [...state.tricks, completedTrick]
-    : state.tricks;
-
+  const tricks = isTrickComplete ? [...state.tricks, completedTrick] : state.tricks;
   const nextPlayerIdx: PlayerId = isTrickComplete
     ? (winnerId as PlayerId)
     : (((playerId + 1) % 4) as PlayerId);
@@ -366,11 +371,9 @@ export function playCard(state: GameState, playerId: PlayerId, card: Card): Game
 export function advanceRound(state: GameState): GameState {
   let roundScores = { ...state.roundScores };
   if (state.roundWinner === "A") {
-    const points = state.isGoonCourtWin ? 2 : 1;
-    roundScores.teamA += points;
+    roundScores.teamA += state.isGoonCourtWin ? 2 : 1;
   } else if (state.roundWinner === "B") {
-    const points = state.isGoonCourtWin ? 2 : 1;
-    roundScores.teamB += points;
+    roundScores.teamB += state.isGoonCourtWin ? 2 : 1;
   }
 
   return startNewRound({
@@ -378,4 +381,21 @@ export function advanceRound(state: GameState): GameState {
     roundScores,
     roundNumber: state.roundNumber + 1,
   });
+}
+
+/** AI chooses the best trump suit from its initial 5 cards. */
+export function aiChooseTrump(hand: Card[]): Suit {
+  const counts: Record<Suit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
+  const highCards: Record<Suit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
+  for (const card of hand) {
+    counts[card.suit]++;
+    if (card.rank >= 11) highCards[card.suit]++;
+  }
+  const suits: Suit[] = ["spades", "hearts", "diamonds", "clubs"];
+  // Prefer suit with most cards; tiebreak by most high cards
+  suits.sort((a, b) => {
+    if (counts[b] !== counts[a]) return counts[b] - counts[a];
+    return highCards[b] - highCards[a];
+  });
+  return suits[0];
 }

@@ -1,16 +1,16 @@
 import React from "react";
-import { StyleSheet, View, ScrollView, Text, Platform } from "react-native";
-import { Card, getValidCards } from "@/engine/gameEngine";
+import { StyleSheet, View, Text } from "react-native";
+import { Card, Suit, getValidCards } from "@/engine/gameEngine";
 import CardComponent from "./CardComponent";
 import { useColors } from "@/hooks/useColors";
 
 interface PlayerHandProps {
   hand: Card[];
-  ledSuit: string | null;
+  ledSuit: Suit | null;
   isCurrentPlayer: boolean;
   onCardPress: (card: Card) => void;
   phase: string;
-  trumpSuit: string | null;
+  trumpSuit: Suit | null;
 }
 
 export default function PlayerHand({
@@ -24,11 +24,11 @@ export default function PlayerHand({
   const colors = useColors();
   const canPlay = isCurrentPlayer && phase === "playing";
   const validCardIds = canPlay
-    ? new Set(getValidCards(hand, ledSuit as any).map((c) => c.id))
+    ? new Set(getValidCards(hand, ledSuit).map((c) => c.id))
     : new Set<string>();
 
   const sortedHand = [...hand].sort((a, b) => {
-    const suitOrder: Record<string, number> = { spades: 0, hearts: 1, diamonds: 2, clubs: 3 };
+    const suitOrder: Record<Suit, number> = { spades: 0, hearts: 1, diamonds: 2, clubs: 3 };
     if (a.suit !== b.suit) return suitOrder[a.suit] - suitOrder[b.suit];
     return b.rank - a.rank;
   });
@@ -36,7 +36,7 @@ export default function PlayerHand({
   const overlap = hand.length > 8 ? 28 : hand.length > 5 ? 24 : 18;
 
   return (
-    <View style={[styles.container, { backgroundColor: "transparent" }]}>
+    <View style={styles.container}>
       {canPlay && (
         <Text style={[styles.hint, { color: colors.goldLight, fontFamily: "Inter_400Regular" }]}>
           Your turn — tap a card to play

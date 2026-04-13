@@ -1,24 +1,16 @@
 import React, { useEffect, useRef } from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
-import { TrickCard, PlayerId } from "@/engine/gameEngine";
+import { TrickCard, Suit } from "@/engine/gameEngine";
 import CardComponent from "./CardComponent";
 import { useColors } from "@/hooks/useColors";
 
 interface TrickAreaProps {
   trickCards: TrickCard[];
-  trumpSuit: string | null;
+  trumpSuit: Suit | null;
   phase: string;
 }
 
-const POSITION_MAP: Record<PlayerId, { top?: number; bottom?: number; left?: number; right?: number }> = {
-  0: { bottom: 4, left: "50%" as any },
-  1: { top: "50%" as any, left: 4 },
-  2: { top: 4, left: "50%" as any },
-  3: { top: "50%" as any, right: 4 },
-};
-
 function TrickCardItem({ tc, index }: { tc: TrickCard; index: number }) {
-  const colors = useColors();
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(20)).current;
 
@@ -29,7 +21,7 @@ function TrickCardItem({ tc, index }: { tc: TrickCard; index: number }) {
     ]).start();
   }, []);
 
-  const offsets: Record<number, { x: number; y: number }> = {
+  const offsets: { [key: number]: { x: number; y: number } } = {
     0: { x: 0, y: 24 },
     1: { x: -30, y: 0 },
     2: { x: 0, y: -24 },
@@ -62,6 +54,16 @@ function TrickCardItem({ tc, index }: { tc: TrickCard; index: number }) {
 export default function TrickArea({ trickCards, trumpSuit, phase }: TrickAreaProps) {
   const colors = useColors();
 
+  const getSuitSymbol = (suit: Suit): string => {
+    const map: Record<Suit, string> = {
+      spades: "♠",
+      hearts: "♥",
+      diamonds: "♦",
+      clubs: "♣",
+    };
+    return map[suit];
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: colors.feltDark, borderColor: colors.border }]}>
       <View style={styles.inner}>
@@ -77,7 +79,7 @@ export default function TrickArea({ trickCards, trumpSuit, phase }: TrickAreaPro
       {trumpSuit && (
         <View style={[styles.trumpBadge, { backgroundColor: colors.gold }]}>
           <Text style={[styles.trumpText, { color: colors.primaryForeground, fontFamily: "Inter_700Bold" }]}>
-            {trumpSuit === "spades" ? "♠" : trumpSuit === "hearts" ? "♥" : trumpSuit === "diamonds" ? "♦" : "♣"}
+            {getSuitSymbol(trumpSuit)}
           </Text>
         </View>
       )}

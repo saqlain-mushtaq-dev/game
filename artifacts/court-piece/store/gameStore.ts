@@ -11,26 +11,46 @@ import {
   selectTrump,
   playCard,
   advanceRound,
-  getTeamForPlayer,
+  aiChooseTrump,
 } from "@/engine/gameEngine";
 import { getAICardToPlay } from "@/engine/aiPlayer";
 
 interface GameStore extends GameState {
   startGame: () => void;
-  onDealingComplete: () => void;
   selectTrumpSuit: (suit: Suit) => void;
   humanPlayCard: (card: Card) => void;
   nextRound: () => void;
-  aiTurnDelay: number;
 }
 
-const DEALING_DURATION_MS = 1600;
-const AI_PLAY_DELAY_MS = 800;
+const DEALING_DURATION_MS = 1400;
+const AI_TRUMP_DELAY_MS = 900;
+const AI_PLAY_DELAY_MS = 750;
 
 let aiTimeout: ReturnType<typeof setTimeout> | null = null;
 let dealingTimeout: ReturnType<typeof setTimeout> | null = null;
 
-function scheduleAITurn(getState: () => GameStore, set: (partial: Partial<GameStore>) => void) {
+function clearTimers() {
+  if (aiTimeout) { clearTimeout(aiTimeout); aiTimeout = null; }
+  if (dealingTimeout) { clearTimeout(dealingTimeout); dealingTimeout = null; }
+}
+
+function scheduleAITrump(getState: () => GameStore, set: (s: Partial<GameStore>) => void) {
+  aiTimeout = setTimeout(() => {
+    const state = getState();
+    if (state.phase !== "selectingTrump") return;
+    const caller = state.players[state.trumpCallerIdx];
+    if (caller.isHuman) return;
+    const chosenSuit = aiChooseTrump(caller.hand);
+    const nextState = selectTrump(state, chosenSuit);
+    set(nextState);
+    // After trump selection, all hands are dealt — schedule first AI play if needed
+    if (!nextState.players[nextState.currentPlayerIdx].isHuman) {
+      scheduleAIPlay(getState, set);
+    }
+  }, AI_TRUMP_DELAY_MS);
+}
+
+function scheduleAIPlay(getState: () => GameStore, set: (s: Partial<GameStore>) => void) {
   if (aiTimeout) clearTimeout(aiTimeout);
   aiTimeout = setTimeout(() => {
     const state = getState();
@@ -43,60 +63,58 @@ function scheduleAITurn(getState: () => GameStore, set: (partial: Partial<GameSt
     set(nextState);
 
     if (nextState.phase === "trickComplete") {
-      setTimeout(() => {
+      // Brief pause to show the completed trick, then continue
+      aiTimeout = setTimeout(() => {
         const s = getState();
         if (s.phase === "trickComplete") {
-          const afterTrick: Partial<GameStore> = { phase: "playing" as GamePhase };
-          set(afterTrick);
-          const nextS = { ...getState(), phase: "playing" as GamePhase };
-          if (!nextS.players[nextS.currentPlayerIdx].isHuman) {
-            scheduleAITurn(getState, set);
+          set({ phase: "playing" as GamePhase });
+          const ns = getState();
+          if (!ns.players[ns.currentPlayerIdx].isHuman) {
+            scheduleAIPlay(getState, set);
           }
         }
-      }, 700);
-      return;
-    }
-
-    if (nextState.phase === "playing" && !nextState.players[nextState.currentPlayerIdx].isHuman) {
-      scheduleAITurn(getState, set);
+      }, 600);
+    } else if (nextState.phase === "playing" && !nextState.players[nextState.currentPlayerIdx].isHuman) {
+      scheduleAIPlay(getState, set);
     }
   }, AI_PLAY_DELAY_MS);
 }
 
+function startDealingFlow(getState: () => GameStore, set: (s: Partial<GameStore>) => void) {
+  clearTimers();
+  dealingTimeout = setTimeout(() => {
+    const state = getState();
+    if (state.phase !== "dealing") return;
+    const afterDeal = afterDealingComplete(state);
+    set(afterDeal);
+
+    // If trump caller is AI, auto-select trump after a brief delay
+    if (!afterDeal.players[afterDeal.trumpCallerIdx].isHuman) {
+      scheduleAITrump(getState, set);
+    }
+    // If trump caller is human, the TrumpSelector modal will show up
+  }, DEALING_DURATION_MS);
+}
+
 export const useGameStore = create<GameStore>((set, get) => ({
   ...createInitialGameState(),
-  aiTurnDelay: AI_PLAY_DELAY_MS,
 
   startGame: () => {
-    if (dealingTimeout) clearTimeout(dealingTimeout);
-    if (aiTimeout) clearTimeout(aiTimeout);
+    clearTimers();
     const newState = startNewRound(createInitialGameState());
     set(newState);
-
-    dealingTimeout = setTimeout(() => {
-      const afterDeal = afterDealingComplete(get());
-      set(afterDeal);
-      if (afterDeal.trumpCallerIdx !== 0) {
-        scheduleAITurn(get, set);
-      }
-    }, DEALING_DURATION_MS);
-  },
-
-  onDealingComplete: () => {
-    if (dealingTimeout) clearTimeout(dealingTimeout);
-    const afterDeal = afterDealingComplete(get());
-    set(afterDeal);
-    if (afterDeal.trumpCallerIdx !== 0) {
-      scheduleAITurn(get, set);
-    }
+    startDealingFlow(get, set);
   },
 
   selectTrumpSuit: (suit: Suit) => {
-    const nextState = selectTrump(get(), suit);
+    const state = get();
+    if (state.phase !== "selectingTrump") return;
+    if (!state.players[state.trumpCallerIdx].isHuman) return; // only human can call this
+    const nextState = selectTrump(state, suit);
     set(nextState);
-    const currentPlayer = nextState.players[nextState.currentPlayerIdx];
-    if (!currentPlayer.isHuman) {
-      scheduleAITurn(get, set);
+    // Check if first player (trump caller) is still current player and needs AI
+    if (!nextState.players[nextState.currentPlayerIdx].isHuman) {
+      scheduleAIPlay(get, set);
     }
   },
 
@@ -109,36 +127,28 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set(nextState);
 
     if (nextState.phase === "trickComplete") {
-      setTimeout(() => {
+      aiTimeout = setTimeout(() => {
         const s = get();
         if (s.phase === "trickComplete") {
           set({ phase: "playing" as GamePhase });
           const ns = get();
           if (!ns.players[ns.currentPlayerIdx].isHuman) {
-            scheduleAITurn(get, set);
+            scheduleAIPlay(get, set);
           }
         }
-      }, 700);
+      }, 600);
       return;
     }
 
     if (nextState.phase === "playing" && !nextState.players[nextState.currentPlayerIdx].isHuman) {
-      scheduleAITurn(get, set);
+      scheduleAIPlay(get, set);
     }
   },
 
   nextRound: () => {
-    if (dealingTimeout) clearTimeout(dealingTimeout);
-    if (aiTimeout) clearTimeout(aiTimeout);
+    clearTimers();
     const newState = advanceRound(get());
     set(newState);
-
-    dealingTimeout = setTimeout(() => {
-      const afterDeal = afterDealingComplete(get());
-      set(afterDeal);
-      if (afterDeal.trumpCallerIdx !== 0) {
-        scheduleAITurn(get, set);
-      }
-    }, DEALING_DURATION_MS);
+    startDealingFlow(get, set);
   },
 }));
