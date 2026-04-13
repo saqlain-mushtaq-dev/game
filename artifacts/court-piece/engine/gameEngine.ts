@@ -40,7 +40,8 @@ export type GamePhase =
   | "selectingTrump"
   | "playing"
   | "trickComplete"
-  | "roundComplete";
+  | "roundComplete"
+  | "gameOver";
 
 export interface GameState {
   phase: GamePhase;
@@ -60,7 +61,10 @@ export interface GameState {
   isCourtWin: boolean;
   isGoonCourtWin: boolean;
   roundNumber: number;
+  gameWinner: TeamId | null;
 }
+
+export const ROUNDS_TO_WIN = 7;
 
 const SUITS: Suit[] = ["spades", "hearts", "diamonds", "clubs"];
 const RANKS: Rank[] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
@@ -212,6 +216,7 @@ export function createInitialGameState(): GameState {
     isCourtWin: false,
     isGoonCourtWin: false,
     roundNumber: 1,
+    gameWinner: null,
   };
 }
 
@@ -253,6 +258,7 @@ export function startNewRound(state: GameState): GameState {
     roundWinner: null,
     isCourtWin: false,
     isGoonCourtWin: false,
+    gameWinner: null,
   };
 }
 
@@ -288,7 +294,25 @@ export function selectTrump(state: GameState, suit: Suit): GameState {
   };
 }
 
+/**
+ * Engine-level validation: returns true if this card is a legal play.
+ * The card must be in the player's hand and must follow suit if possible.
+ */
+export function isLegalPlay(state: GameState, playerId: PlayerId, card: Card): boolean {
+  const hand = state.players[playerId].hand;
+  if (!hand.some((c) => c.id === card.id)) return false;
+  const ledSuit = state.currentTrick.ledSuit;
+  if (!ledSuit) return true;
+  if (card.suit === ledSuit) return true;
+  const canFollowSuit = hand.some((c) => c.suit === ledSuit);
+  return !canFollowSuit;
+}
+
 export function playCard(state: GameState, playerId: PlayerId, card: Card): GameState {
+  if (!isLegalPlay(state, playerId, card)) {
+    return state;
+  }
+
   const players = state.players.map((p) => {
     if (p.id !== playerId) return p;
     return { ...p, hand: p.hand.filter((c) => c.id !== card.id) };
@@ -374,6 +398,22 @@ export function advanceRound(state: GameState): GameState {
     roundScores.teamA += state.isGoonCourtWin ? 2 : 1;
   } else if (state.roundWinner === "B") {
     roundScores.teamB += state.isGoonCourtWin ? 2 : 1;
+  }
+
+  const gameWinner: TeamId | null =
+    roundScores.teamA >= ROUNDS_TO_WIN
+      ? "A"
+      : roundScores.teamB >= ROUNDS_TO_WIN
+      ? "B"
+      : null;
+
+  if (gameWinner) {
+    return {
+      ...state,
+      phase: "gameOver",
+      roundScores,
+      gameWinner,
+    };
   }
 
   return startNewRound({

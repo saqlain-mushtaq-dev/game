@@ -22,6 +22,7 @@ import ScoreBoard from "@/components/ScoreBoard";
 import TrumpSelector from "@/components/TrumpSelector";
 import RoundResult from "@/components/RoundResult";
 import DealAnimation from "@/components/DealAnimation";
+import GameOver from "@/components/GameOver";
 
 export default function GameScreen() {
   const colors = useColors();
@@ -46,10 +47,12 @@ export default function GameScreen() {
     isCourtWin,
     isGoonCourtWin,
     roundNumber,
+    gameWinner,
     startGame,
     selectTrumpSuit,
     humanPlayCard,
     nextRound,
+    newGame,
   } = store;
 
   const humanPlayer = players[0];
@@ -72,6 +75,17 @@ export default function GameScreen() {
     const team = players[playerId].teamId;
     return team === "A" ? trickCounts.teamA : trickCounts.teamB;
   };
+
+  if (phase === "gameOver") {
+    return (
+      <GameOver
+        gameWinner={gameWinner}
+        roundScores={roundScores}
+        roundNumber={roundNumber}
+        onNewGame={newGame}
+      />
+    );
+  }
 
   if (phase === "idle") {
     return (

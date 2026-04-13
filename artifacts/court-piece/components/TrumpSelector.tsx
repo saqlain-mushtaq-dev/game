@@ -1,12 +1,11 @@
-import React, { useRef, useEffect } from "react";
-import {
-  Animated,
-  Modal,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import React, { useEffect } from "react";
+import { Modal, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
 import { Suit } from "@/engine/gameEngine";
 import { useColors } from "@/hooks/useColors";
 import * as Haptics from "expo-haptics";
@@ -32,20 +31,23 @@ export default function TrumpSelector({
   isHumanCaller,
 }: TrumpSelectorProps) {
   const colors = useColors();
-  const scaleAnim = useRef(new Animated.Value(0.8)).current;
-  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const scale = useSharedValue(0.8);
+  const opacity = useSharedValue(0);
 
   useEffect(() => {
     if (visible) {
-      Animated.parallel([
-        Animated.spring(scaleAnim, { toValue: 1, useNativeDriver: true, tension: 80, friction: 8 }),
-        Animated.timing(fadeAnim, { toValue: 1, duration: 200, useNativeDriver: true }),
-      ]).start();
+      scale.value = withSpring(1, { damping: 14, stiffness: 160 });
+      opacity.value = withTiming(1, { duration: 180 });
     } else {
-      scaleAnim.setValue(0.8);
-      fadeAnim.setValue(0);
+      scale.value = 0.8;
+      opacity.value = 0;
     }
   }, [visible]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+    opacity: opacity.value,
+  }));
 
   const handleSelect = (suit: Suit) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -59,7 +61,7 @@ export default function TrumpSelector({
           style={[
             styles.dialog,
             { backgroundColor: colors.feltLight, borderColor: colors.gold },
-            { transform: [{ scale: scaleAnim }], opacity: fadeAnim },
+            animStyle,
           ]}
         >
           <Text style={[styles.title, { color: colors.gold, fontFamily: "Inter_700Bold" }]}>
@@ -70,38 +72,36 @@ export default function TrumpSelector({
           </Text>
 
           {isHumanCaller ? (
-            <>
-              <View style={styles.suitsGrid}>
-                {SUITS.map((s) => (
-                  <TouchableOpacity
-                    key={s.suit}
+            <View style={styles.suitsGrid}>
+              {SUITS.map((s) => (
+                <TouchableOpacity
+                  key={s.suit}
+                  style={[
+                    styles.suitButton,
+                    { backgroundColor: colors.felt, borderColor: colors.border },
+                  ]}
+                  onPress={() => handleSelect(s.suit)}
+                  activeOpacity={0.7}
+                >
+                  <Text
                     style={[
-                      styles.suitButton,
-                      { backgroundColor: colors.felt, borderColor: colors.border },
+                      styles.suitSymbol,
+                      { color: s.isRed ? colors.heartRed : colors.clubBlack },
                     ]}
-                    onPress={() => handleSelect(s.suit)}
-                    activeOpacity={0.7}
                   >
-                    <Text
-                      style={[
-                        styles.suitSymbol,
-                        { color: s.isRed ? colors.heartRed : colors.clubBlack },
-                      ]}
-                    >
-                      {s.symbol}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.suitLabel,
-                        { color: colors.cream, fontFamily: "Inter_500Medium" },
-                      ]}
-                    >
-                      {s.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </>
+                    {s.symbol}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.suitLabel,
+                      { color: colors.cream, fontFamily: "Inter_500Medium" },
+                    ]}
+                  >
+                    {s.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           ) : (
             <View style={styles.waitingContainer}>
               <Text style={[styles.waitingText, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>

@@ -1,12 +1,11 @@
-import React, { useRef, useEffect } from "react";
-import {
-  Animated,
-  Modal,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import React, { useEffect } from "react";
+import { Modal, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
 import { TeamId, RoundScore } from "@/engine/gameEngine";
 import { useColors } from "@/hooks/useColors";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -34,8 +33,8 @@ export default function RoundResult({
   roundNumber,
 }: RoundResultProps) {
   const colors = useColors();
-  const scaleAnim = useRef(new Animated.Value(0.7)).current;
-  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const scale = useSharedValue(0.7);
+  const opacity = useSharedValue(0);
 
   useEffect(() => {
     if (visible) {
@@ -44,15 +43,18 @@ export default function RoundResult({
           ? Haptics.NotificationFeedbackType.Success
           : Haptics.NotificationFeedbackType.Warning
       );
-      Animated.parallel([
-        Animated.spring(scaleAnim, { toValue: 1, useNativeDriver: true, tension: 70, friction: 7 }),
-        Animated.timing(fadeAnim, { toValue: 1, duration: 250, useNativeDriver: true }),
-      ]).start();
+      scale.value = withSpring(1, { damping: 14, stiffness: 140 });
+      opacity.value = withTiming(1, { duration: 220 });
     } else {
-      scaleAnim.setValue(0.7);
-      fadeAnim.setValue(0);
+      scale.value = 0.7;
+      opacity.value = 0;
     }
   }, [visible]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+    opacity: opacity.value,
+  }));
 
   const isHumanWin = roundWinner === "A";
   const winColor = isHumanWin ? colors.teamA : colors.teamB;
@@ -69,7 +71,7 @@ export default function RoundResult({
           style={[
             styles.dialog,
             { backgroundColor: colors.feltLight, borderColor: winColor },
-            { transform: [{ scale: scaleAnim }], opacity: fadeAnim },
+            animStyle,
           ]}
         >
           {courtLabel ? (
@@ -113,7 +115,7 @@ export default function RoundResult({
 
           <View style={[styles.scoreRow, { borderColor: colors.border }]}>
             <Text style={[styles.scoreLabel, { color: colors.gold, fontFamily: "Inter_500Medium" }]}>
-              Overall Score
+              Rounds Won
             </Text>
             <View style={styles.scoreNums}>
               <Text style={[styles.scoreNum, { color: colors.teamA, fontFamily: "Inter_700Bold" }]}>
@@ -166,11 +168,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 5,
     borderRadius: 20,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.4,
-    shadowRadius: 4,
-    elevation: 8,
   },
   courtLabel: {
     fontSize: 14,

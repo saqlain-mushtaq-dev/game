@@ -20,6 +20,7 @@ interface GameStore extends GameState {
   selectTrumpSuit: (suit: Suit) => void;
   humanPlayCard: (card: Card) => void;
   nextRound: () => void;
+  newGame: () => void;
 }
 
 const DEALING_DURATION_MS = 1400;
@@ -149,6 +150,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
     clearTimers();
     const newState = advanceRound(get());
     set(newState);
-    startDealingFlow(get, set);
+    // Only continue dealing if not in game over
+    if (newState.phase !== "gameOver") {
+      startDealingFlow(get, set);
+    }
+  },
+
+  newGame: () => {
+    clearTimers();
+    set(createInitialGameState());
   },
 }));

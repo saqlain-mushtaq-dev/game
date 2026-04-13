@@ -1,5 +1,11 @@
-import React, { useEffect, useRef } from "react";
-import { Animated, StyleSheet, Text, View } from "react-native";
+import React, { useEffect } from "react";
+import { StyleSheet, Text, View } from "react-native";
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  withSpring,
+} from "react-native-reanimated";
 import { TrickCard, Suit } from "@/engine/gameEngine";
 import CardComponent from "./CardComponent";
 import { useColors } from "@/hooks/useColors";
@@ -11,41 +17,35 @@ interface TrickAreaProps {
 }
 
 function TrickCardItem({ tc, index }: { tc: TrickCard; index: number }) {
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const slideAnim = useRef(new Animated.Value(20)).current;
+  const opacity = useSharedValue(0);
+  const slideY = useSharedValue(16);
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(fadeAnim, { toValue: 1, duration: 250, useNativeDriver: true }),
-      Animated.timing(slideAnim, { toValue: 0, duration: 250, useNativeDriver: true }),
-    ]).start();
+    opacity.value = withTiming(1, { duration: 220 });
+    slideY.value = withSpring(0, { damping: 14, stiffness: 160 });
   }, []);
 
   const offsets: { [key: number]: { x: number; y: number } } = {
-    0: { x: 0, y: 24 },
-    1: { x: -30, y: 0 },
-    2: { x: 0, y: -24 },
-    3: { x: 30, y: 0 },
+    0: { x: 0, y: 22 },
+    1: { x: -28, y: 0 },
+    2: { x: 0, y: -22 },
+    3: { x: 28, y: 0 },
   };
   const { x, y } = offsets[tc.playerId] ?? { x: 0, y: 0 };
   const rotations = [0, -5, 3, 7];
   const rotate = rotations[index % 4];
 
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [
+      { translateX: x },
+      { translateY: y + slideY.value },
+      { rotate: `${rotate}deg` },
+    ],
+  }));
+
   return (
-    <Animated.View
-      style={[
-        styles.trickCard,
-        {
-          transform: [
-            { translateX: x },
-            { translateY: y },
-            { rotate: `${rotate}deg` },
-            { translateY: slideAnim },
-          ],
-          opacity: fadeAnim,
-        },
-      ]}
-    >
+    <Animated.View style={[styles.trickCard, animStyle]}>
       <CardComponent card={tc.card} small />
     </Animated.View>
   );
